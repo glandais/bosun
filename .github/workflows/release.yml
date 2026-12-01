@@ -1,0 +1,54 @@
+name: Release
+
+# Runs semantic-release once CI has passed on main. The next version is
+# computed from the Conventional Commits since the last tag; when there is
+# one, the tag and the GitHub release are created and GoReleaser attaches
+# the binaries to that release.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: semantic-release
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: semantic-release
+        id: semrel
+        uses: cycjimmy/semantic-release-action@v8
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch the new tag
+        if: steps.semrel.outputs.new_release_published == 'true'
+        run: git fetch --tags --force
+      - name: Build and upload binaries
+        if: steps.semrel.outputs.new_release_published == 'true'
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

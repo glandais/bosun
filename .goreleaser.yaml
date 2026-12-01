@@ -1,0 +1,40 @@
+version: 2
+
+project_name: bosun
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: bosun
+    main: ./cmd/bosun
+    binary: bosun
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.Date}}
+
+archives:
+  - id: bosun
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+# Release notes are written by semantic-release.
+changelog:
+  disable: true
+
+release:
+  github:
+    owner: glandais
+    name: bosun
+  # The release already exists (created by semantic-release): only add the
+  # artifacts and leave its notes untouched.
+  mode: keep-existing
