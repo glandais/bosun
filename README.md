@@ -10,7 +10,13 @@ With Homebrew (macOS and Linux):
 
 ```sh
 brew install --cask glandais/tap/bosun
+
+# Later, to update
+brew update && brew upgrade --cask bosun
 ```
+
+The macOS binaries are not signed or notarized, so the cask removes their
+quarantine attribute after installation.
 
 With Go:
 
@@ -20,7 +26,9 @@ go install github.com/glandais/bosun/cmd/bosun@latest
 
 Or download a binary (linux and darwin, amd64 and arm64) from the
 [releases page](https://github.com/glandais/bosun/releases) and check it
-against `checksums.txt`.
+against `checksums.txt`. On macOS, a binary downloaded with a browser may be
+blocked by Gatekeeper; to allow it, run
+`xattr -d com.apple.quarantine ./bosun`.
 
 ## Usage
 
@@ -165,7 +173,13 @@ Releases are automated with [semantic-release](https://semantic-release.gitbook.
 once CI passes on `main`, the next version is computed from the
 [Conventional Commits](https://www.conventionalcommits.org/) since the last tag
 (`fix:` → patch, `feat:` → minor, `BREAKING CHANGE:` → major), the tag and the
-GitHub release are created, and GoReleaser attaches the binaries.
+GitHub release are created, and GoReleaser attaches the binaries and updates the
+cask in [glandais/homebrew-tap](https://github.com/glandais/homebrew-tap).
+
+Updating the cask needs the `HOMEBREW_TAP_TOKEN` repository secret: a
+fine-grained personal access token with read and write access to the contents
+of `homebrew-tap`. Renew it before it expires, otherwise the cask is no longer
+updated.
 
 ## License
 
