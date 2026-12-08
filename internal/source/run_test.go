@@ -35,6 +35,7 @@ type fakeCont struct {
 	notRunning   bool          // inspect answers Running=false
 	inspectDelay time.Duration // inspect answers after this delay
 	follows      atomic.Int32  // number of follow requests received
+	following    atomic.Int32  // number of follow requests currently open
 }
 
 type fakeDaemon struct {
@@ -172,6 +173,8 @@ func (f *fakeDaemon) logs(w http.ResponseWriter, r *http.Request, c *fakeCont) {
 	if q.Get("follow") != "1" && q.Get("follow") != "true" {
 		return
 	}
+	c.following.Add(1)
+	defer c.following.Add(-1)
 	c.follows.Add(1)
 	for {
 		select {
@@ -343,6 +346,16 @@ func TestRunFollow(t *testing.T) {
 	}
 }
 
+// waitFor polls cond until it holds, and fails the test after 5 seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout waiting for: %s", what)
+		}
+	}
+}
+
 func TestRunReconnect(t *testing.T) {
 	f := newFakeDaemon(t)
 	a := f.add("aaaa1111", "web1", nil, fakeLine{ts(1, 0), 1, "b1"})
@@ -366,10 +379,17 @@ func TestRunReconnect(t *testing.T) {
 			kinds = append(kinds, desc)
 			if ev.Kind == model.EventBacklogDone && !dropped {
 				dropped = true
+				waitFor(t, "first follow request", func() bool { return a.follows.Load() == 1 })
 				f.dropEv <- struct{}{}
 			}
 			if ev.Kind == model.EventHostUp && dropped && !fed && len(kinds) > 3 {
 				fed = true
+				// The handler of the first connection notices the disconnection
+				// asynchronously: until it has returned it could take the line
+				// and write it to the dead connection.
+				waitFor(t, "only the second follow request open", func() bool {
+					return a.follows.Load() == 2 && a.following.Load() == 1
+				})
 				a.live <- fakeLine{ts(3, 0), 1, "after"}
 			}
 		case <-deadline:
