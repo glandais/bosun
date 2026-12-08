@@ -38,3 +38,22 @@ release:
   # The release already exists (created by semantic-release): only add the
   # artifacts and leave its notes untouched.
   mode: keep-existing
+
+# Published to https://github.com/glandais/homebrew-tap. The default
+# GITHUB_TOKEN cannot write to another repository, hence the dedicated token.
+homebrew_casks:
+  - name: bosun
+    homepage: https://github.com/glandais/bosun
+    description: Follow and merge Docker container logs across hosts
+    repository:
+      owner: glandais
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    hooks:
+      post:
+        # The binaries are not signed nor notarized: without this, Gatekeeper
+        # may refuse to run them.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/bosun"]
+          end

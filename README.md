@@ -6,6 +6,14 @@ time-ordered stream.
 
 ## Install
 
+With Homebrew (macOS and Linux):
+
+```sh
+brew install --cask glandais/tap/bosun
+```
+
+With Go:
+
 ```sh
 go install github.com/glandais/bosun/cmd/bosun@latest
 ```
@@ -158,3 +166,7 @@ once CI passes on `main`, the next version is computed from the
 [Conventional Commits](https://www.conventionalcommits.org/) since the last tag
 (`fix:` → patch, `feat:` → minor, `BREAKING CHANGE:` → major), the tag and the
 GitHub release are created, and GoReleaser attaches the binaries.
+
+## License
+
+[Apache License 2.0](LICENSE)
