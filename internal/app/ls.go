@@ -11,10 +11,12 @@ import (
 
 	"github.com/glandais/bosun/internal/model"
 	"github.com/glandais/bosun/internal/source"
+	"github.com/glandais/bosun/internal/status"
 )
 
 // list runs "bosun ls" and returns the exit code.
-func list(ctx context.Context, hosts []model.Host, match source.MatchFunc, stdout, stderr io.Writer) int {
+func list(ctx context.Context, hosts []model.Host, match source.MatchFunc, stdout, stderr io.Writer, rep *status.Reporter) int {
+	rep.Report(status.Working, "Listing containers")
 	type result struct {
 		cs  []*model.Container
 		err error
@@ -34,16 +36,20 @@ func list(ctx context.Context, hosts []model.Host, match source.MatchFunc, stdou
 
 	order := map[string]int{}
 	var rows []*model.Container
-	code := 0
+	code, failed := 0, 0
 	for i, r := range results {
 		order[hosts[i].Name] = i
 		if r.err != nil {
 			msg := strings.TrimPrefix(strings.TrimSpace(r.err.Error()), hosts[i].Target+": ")
 			_, _ = fmt.Fprintf(stderr, "bosun: %s: %s\n", hosts[i].Name, msg)
 			code = 1
+			failed++
 			continue
 		}
 		rows = append(rows, r.cs...)
+	}
+	if failed > 0 {
+		rep.Report(status.Error, fmt.Sprintf("%d of %s failed", failed, plural(len(hosts), "host")))
 	}
 	// Grouped by stack, then service, host and name; containers without a
 	// stack come last.
@@ -77,6 +83,7 @@ func list(ctx context.Context, hosts []model.Host, match source.MatchFunc, stdou
 	}
 	if err := tw.Flush(); err != nil && !isBrokenPipe(err) {
 		_, _ = fmt.Fprintf(stderr, "bosun: %v\n", err)
+		rep.Report(status.Error, err.Error())
 		return 1
 	}
 	return code

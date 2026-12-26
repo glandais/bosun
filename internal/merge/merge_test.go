@@ -218,6 +218,7 @@ func TestReordererSortedWhenSkewWithinWindow(t *testing.T) {
 }
 
 type recSink struct {
+	liveAt  []int // number of entries received at each Live call
 	mu      sync.Mutex
 	entries []model.Entry
 	notices []model.Event
@@ -232,6 +233,11 @@ func (s *recSink) Entry(e model.Entry) error {
 	}
 	s.entries = append(s.entries, e)
 	return nil
+}
+func (s *recSink) Live() {
+	s.mu.Lock()
+	s.liveAt = append(s.liveAt, len(s.entries))
+	s.mu.Unlock()
 }
 func (s *recSink) Notice(ev model.Event) {
 	s.mu.Lock()
@@ -312,6 +318,10 @@ func TestRunBacklogWaitExpires(t *testing.T) {
 	}
 	if got := lines(s.entries); !eq(got, []string{"b2", "b3", "late"}) {
 		t.Errorf("got %v", got)
+	}
+	// Live is signalled once, after the backlog, although no host is done.
+	if len(s.liveAt) != 1 || s.liveAt[0] != 2 {
+		t.Errorf("Live called after %v entries, want [2]", s.liveAt)
 	}
 }
 
