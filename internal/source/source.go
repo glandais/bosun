@@ -89,7 +89,8 @@ type Options struct {
 //     time (one active log request per container).
 //   - EventContainerStop when the container's follow stream ends because the
 //     container stopped / died / was removed (not on host outage: then the
-//     container stays "started" and resumes after reconnection).
+//     container stays "started" and resumes after reconnection), or because
+//     its logs cannot be read (after the EventWarning).
 //   - EventWarning for per-container problems that do not affect the host
 //     (e.g. log driver without read support); such a container is not
 //     retried until its next start event.
@@ -579,11 +580,7 @@ func (j *job) run(ctx context.Context, startup bool) {
 			j.gone(ctx)
 			return
 		case isAPIError(err):
-			r.mu.Lock()
-			cs.noRetry = true
-			r.mu.Unlock()
-			r.send(ctx, model.Event{Kind: model.EventWarning, Container: cs.c,
-				Err: fmt.Errorf("%s: cannot read logs of %s: %w", r.host.Target, cs.c.Name, err)})
+			j.unreadable(ctx, err)
 			return
 		default:
 			j.fail(err)
@@ -618,6 +615,20 @@ func (j *job) gone(ctx context.Context) {
 	j.r.mu.Unlock()
 	if was {
 		j.r.send(ctx, model.Event{Kind: model.EventContainerStop, Container: j.cs.c})
+	}
+}
+
+// unreadable gives up on a container whose logs the daemon refuses to serve,
+// until its next start event (which then sends a new ContainerStart).
+func (j *job) unreadable(ctx context.Context, err error) {
+	r, cs := j.r, j.cs
+	r.mu.Lock()
+	cs.noRetry = true
+	cs.started = false
+	r.mu.Unlock()
+	if r.send(ctx, model.Event{Kind: model.EventWarning, Container: cs.c,
+		Err: fmt.Errorf("%s: cannot read logs of %s: %w", r.host.Target, cs.c.Name, err)}) {
+		r.send(ctx, model.Event{Kind: model.EventContainerStop, Container: cs.c})
 	}
 }
 
@@ -665,11 +676,7 @@ func (j *job) doBacklog(ctx context.Context) {
 	case err == nil, ctx.Err() != nil:
 	case IsNotFound(err):
 	case isAPIError(err):
-		r.mu.Lock()
-		cs.noRetry = true
-		r.mu.Unlock()
-		r.send(ctx, model.Event{Kind: model.EventWarning, Container: cs.c,
-			Err: fmt.Errorf("%s: cannot read logs of %s: %w", r.host.Target, cs.c.Name, err)})
+		j.unreadable(ctx, err)
 	case r.opts.Follow:
 		j.fail(err)
 	default:

@@ -25,8 +25,8 @@ const (
 	// is set.
 	EventContainerStart
 	// EventContainerStop is sent when bosun stops following a container
-	// (it stopped, died or was removed). At most once per
-	// EventContainerStart. Container is set.
+	// (it stopped, died, was removed, or its logs cannot be read). At most
+	// once per EventContainerStart. Container is set.
 	EventContainerStop
 	// EventWarning reports a non-fatal problem worth showing on stderr
 	// (e.g. a container whose log driver does not support reading). Err is

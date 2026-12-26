@@ -12,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glandais/bosun/internal/format"
 	"github.com/glandais/bosun/internal/model"
 	"github.com/glandais/bosun/internal/source"
+	"github.com/glandais/bosun/internal/status"
 )
 
 var statusRE = regexp.MustCompile("\x1b\\]7501;state=([a-z]+):app=bosun(?::msg=([A-Za-z0-9+/=]*))?\x1b\\\\")
@@ -150,5 +152,32 @@ func TestStatusCountsErrors(t *testing.T) {
 		if got := reports(t, errb.String()); got[len(got)-1] != "idle" {
 			t.Errorf("raw=%v: last report %q, want idle", raw, got)
 		}
+	}
+}
+
+// The status must not wait for a host that is still reading its backlog once
+// merge.Run has switched to live mode.
+func TestStatusLiveBeforeBacklogDone(t *testing.T) {
+	web := compose("fast", "blog", "web", "aaaaaaaaaaaa")
+	var errb syncBuffer
+	s := newSink([]model.Host{{Name: "fast"}, {Name: "slow"}}, format.Options{UTC: true}, io.Discard, io.Discard, true, nil)
+	defer s.stop()
+	s.status = status.New(&errb)
+	s.Notice(model.Event{Kind: model.EventHostUp, Host: "fast"})
+	s.Notice(model.Event{Kind: model.EventContainerStart, Host: "fast", Container: web})
+	s.Notice(model.Event{Kind: model.EventBacklogDone, Host: "fast"})
+	if got := reports(t, errb.String()); got != nil {
+		t.Errorf("reports before Live: %q", got)
+	}
+	s.Live()
+	want := []string{"working Following 1 container on 2 hosts"}
+	if got := reports(t, errb.String()); !reflect.DeepEqual(got, want) {
+		t.Errorf("reports %q, want %q", got, want)
+	}
+	if err := s.Entry(ent(web, 0, model.Stdout, `{"level":"error","msg":"x"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.statusMessage(); !strings.Contains(got, ", 1 error, ") {
+		t.Errorf("live error not counted: %q", got)
 	}
 }

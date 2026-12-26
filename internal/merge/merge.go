@@ -69,6 +69,10 @@ type Sink interface {
 	// window. As the sources send EventContainerStart before the first entry
 	// of a container, Notice(start) always precedes Entry for it.
 	Notice(ev model.Event)
+	// Live is called once, when the backlog has been emitted and Run
+	// switches to live mode, whether every host completed its backlog or
+	// BacklogWait expired. It is not called when Run ends before that.
+	Live()
 }
 
 // Run consumes in until it is closed or ctx is done, and writes ordered
@@ -165,6 +169,12 @@ backlog:
 	}
 	if err := emit(SortBacklog(backlog)); err != nil {
 		return err
+	}
+	if !closed {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		sink.Live()
 	}
 	for i, e := range queued {
 		if err := live(e, queuedT[i]); err != nil {

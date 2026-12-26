@@ -31,6 +31,7 @@ type fakeCont struct {
 	live     chan fakeLine // lines pushed while a follow request is open
 	stop     chan struct{} // closing it ends follow streams cleanly
 
+	unreadable   atomic.Bool   // logs requests fail, as with a log driver without read support
 	hidden       bool          // not listed (stopped while bosun was away)
 	notRunning   bool          // inspect answers Running=false
 	inspectDelay time.Duration // inspect answers after this delay
@@ -151,6 +152,12 @@ func writeFrame(w http.ResponseWriter, l fakeLine) {
 func (f *fakeDaemon) logs(w http.ResponseWriter, r *http.Request, c *fakeCont) {
 	if c == nil {
 		http.Error(w, `{"message":"No such container"}`, http.StatusNotFound)
+		return
+	}
+	if c.unreadable.Load() {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_, _ = w.Write([]byte(`{"message":"configured logging driver does not support reading"}`))
 		return
 	}
 	q := r.URL.Query()
@@ -353,6 +360,48 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timeout waiting for: %s", what)
 		}
+	}
+}
+
+// An unreadable container is reported as stopped, and as started again when
+// its next start event makes it readable.
+func TestRunUnreadable(t *testing.T) {
+	f := newFakeDaemon(t)
+	a := f.add("aaaa1111", "web1", nil)
+	a.unreadable.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := make(chan model.Event, 100)
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, localHost(), Options{Since: ts(0, 0), Until: ts(2, 0), Follow: true, MinBackoff: time.Millisecond, MaxBackoff: 5 * time.Millisecond}, out)
+	}()
+	expect := func(kinds ...model.EventKind) {
+		t.Helper()
+		for _, want := range kinds {
+			select {
+			case ev := <-out:
+				if ev.Kind != want {
+					t.Fatalf("got %v, want %v", ev.Kind, want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("timeout waiting for %v", want)
+			}
+		}
+	}
+	expect(model.EventHostUp, model.EventContainerStart, model.EventWarning, model.EventContainerStop, model.EventBacklogDone)
+
+	a.unreadable.Store(false)
+	// The job may still be winding down: a start event is only taken into
+	// account once it has ended.
+	time.Sleep(50 * time.Millisecond)
+	a.live <- fakeLine{ts(4, 0), 1, "readable"}
+	f.events <- startEvent("aaaa1111", ts(3, 0))
+	expect(model.EventContainerStart, model.EventEntry)
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Run = %v", err)
 	}
 }
 

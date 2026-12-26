@@ -127,6 +127,7 @@ type sink struct {
 	onAllDown func()
 	status    *status.Reporter
 	running   map[string]struct{} // Keys of the followed containers
+	live      bool                // the backlog phase is over
 	utc       bool
 	errors    int    // live lines at level ERROR or FATAL
 	lastError string // time and source of the last one
@@ -227,8 +228,14 @@ func (s *sink) Notice(ev model.Event) {
 	s.reportStatus()
 }
 
-// reportStatus tells the terminal what is being followed, once every host
-// has finished its startup (until then the initial report stands).
+// Live implements merge.Sink.
+func (s *sink) Live() {
+	s.live = true
+	s.reportStatus()
+}
+
+// reportStatus tells the terminal what is being followed, once the backlog
+// is printed (until then the initial report stands).
 func (s *sink) reportStatus() {
 	if msg := s.statusMessage(); msg != "" {
 		s.status.Report(status.Working, msg)
@@ -238,14 +245,11 @@ func (s *sink) reportStatus() {
 // statusMessage describes what is being followed, or returns "" when there
 // is nothing to report yet.
 func (s *sink) statusMessage() string {
-	if !s.follow {
+	if !s.follow || !s.live {
 		return ""
 	}
 	var down []string
 	for name, st := range s.hosts {
-		if !st.backlogDone {
-			return ""
-		}
 		if st.down {
 			down = append(down, name)
 		}
