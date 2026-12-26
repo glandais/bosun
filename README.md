@@ -114,6 +114,26 @@ server1  -      solo     solo            456789abcdef  busybox
 Problems with a host (unreachable, permission denied, reconnection) are
 reported on stderr as `bosun: <host>: <message>`.
 
+### Terminal status
+
+When stderr is a terminal, bosun reports its state with the
+[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+(OSC 7501), which terminals such as Rex and iTerm2 can show in their
+interface; other terminals ignore it. Nothing is reported when `TERM=dumb`,
+and the reports never go to stdout.
+
+| State | When |
+| --- | --- |
+| `working` | Reading the backlog, then following; the message gives the number of containers, the error count and the unreachable hosts |
+| `done` | Normal end (`--no-follow`, `ls`, closed output) |
+| `idle` | Stopped by a signal (Ctrl-C) |
+| `error` | Exit code 1, with the reason |
+
+The error count covers the lines detected as `ERROR` or `FATAL` since bosun
+started following (not the backlog), with the time and source of the last one:
+`Following 5 containers, 12 errors, last 14:32 shop/api`. The text of the lines
+is never reported, and error lines do not change the state.
+
 ## Ordering
 
 Lines are always ordered by the timestamp assigned by the Docker daemon, never
